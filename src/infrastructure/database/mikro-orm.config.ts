@@ -1,6 +1,13 @@
 import { defineConfig } from '@mikro-orm/postgresql';
 import { Migrator } from '@mikro-orm/migrations';
 
+import { WalletEntity } from './entities/wallet.entity';
+import { WagerTransactionEntity } from './entities/wager-transaction.entity';
+import { WalletLedgerEntryEntity } from './entities/wallet-ledger-entry.entity';
+import { InboxMessageEntity } from './entities/inbox-message.entity';
+import { OutboxMessageEntity } from './entities/outbox-message.entity';
+import { Migration20261129000100 } from './migrations/Migration20261129000100';
+
 export default defineConfig({
   host: process.env.DB_HOST ?? 'localhost',
   port: Number(process.env.DB_PORT ?? '5432'),
@@ -8,17 +15,21 @@ export default defineConfig({
   user: process.env.DB_USER ?? 'wagering_user',
   password: process.env.DB_PASSWORD ?? 'wagering_password',
 
-  entities: [],
-
-  discovery: {
-    warnWhenNoEntities: false,
-  },
+  entities: [
+    WalletEntity,
+    WagerTransactionEntity,
+    WalletLedgerEntryEntity,
+    InboxMessageEntity,
+    OutboxMessageEntity,
+  ],
 
   extensions: [Migrator],
 
   migrations: {
+    tableName: 'mikro_orm_migrations',
     path: './dist/infrastructure/database/migrations',
     pathTs: './src/infrastructure/database/migrations',
+    migrationsList: [Migration20261129000100],
     transactional: true,
     allOrNothing: true,
     disableForeignKeys: false,
@@ -30,6 +41,5 @@ export default defineConfig({
   },
 
   debug: false,
-
   allowGlobalContext: false,
 });
