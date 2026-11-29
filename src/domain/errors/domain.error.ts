@@ -76,3 +76,24 @@ export class IdempotencyConflictError extends DomainError {
     );
   }
 }
+
+export class WalletAlreadyExistsError extends DomainError {
+  constructor() {
+    super(
+      'WALLET_ALREADY_EXISTS',
+      'A wallet already exists for this player and currency',
+    );
+  }
+}
+
+export class WalletNotFoundError extends DomainError {
+  constructor() {
+    super('WALLET_NOT_FOUND', 'Wallet was not found');
+  }
+}
+
+export class InvalidPaginationError extends DomainError {
+  constructor(message: string) {
+    super('INVALID_PAGINATION', message);
+  }
+}
