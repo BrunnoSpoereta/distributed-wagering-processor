@@ -9,6 +9,8 @@ import { ProcessWagerTransactionUseCase } from './application/use-cases/process-
 
 import { GetWagerTransactionUseCase } from './application/use-cases/get-wager-transaction.use-case';
 
+import { ProcessWagerMessageUseCase } from './application/use-cases/process-wager-message.use-case';
+
 import { DatabaseModule } from './infrastructure/database/database.module';
 
 import { WagerTransactionRepository } from './infrastructure/database/repositories/wager-transaction.repository';
@@ -44,6 +46,15 @@ import { WagerTransactionController } from './presentation/controllers/wager-tra
       useFactory: (repository: WagerTransactionRepositoryPort) =>
         new GetWagerTransactionUseCase(repository),
     },
+
+    {
+      provide: ProcessWagerMessageUseCase,
+
+      inject: [ProcessWagerTransactionUseCase],
+
+      useFactory: (processWager: ProcessWagerTransactionUseCase) =>
+        new ProcessWagerMessageUseCase(processWager),
+    },
   ],
 
   exports: [
@@ -52,6 +63,8 @@ import { WagerTransactionController } from './presentation/controllers/wager-tra
     ProcessWagerTransactionUseCase,
 
     GetWagerTransactionUseCase,
+
+    ProcessWagerMessageUseCase,
   ],
 })
 export class WageringModule {}

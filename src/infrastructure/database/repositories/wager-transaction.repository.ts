@@ -14,7 +14,14 @@ import type {
   WagerTransactionSession,
 } from '../../../application/ports/wager-transaction.repository.port';
 
-import type { WagerTransactionResponseDto } from '../../../application/dto/wager-transaction.dto';
+import type {
+  InboxProcessingContext,
+  WagerTransactionResponseDto,
+} from '../../../application/dto/wager-transaction.dto';
+
+import { InboxPayloadConflictError } from '../../../application/errors/messaging.error';
+
+import { InboxMessage } from '../../../domain/entities/inbox-message';
 
 import { WagerTransactionKind } from '../../../domain/enums/wager-transaction-kind.enum';
 
@@ -24,6 +31,8 @@ import { WalletEntity } from '../entities/wallet.entity';
 
 import { WagerTransactionEntity } from '../entities/wager-transaction.entity';
 
+import { InboxMessageEntity } from '../entities/inbox-message.entity';
+
 import { WalletMapper } from '../mappers/wallet.mapper';
 
 import { WagerTransactionMapper } from '../mappers/wager-transaction.mapper';
@@ -31,6 +40,16 @@ import { WagerTransactionMapper } from '../mappers/wager-transaction.mapper';
 import { WalletLedgerMapper } from '../mappers/wallet-ledger.mapper';
 
 import { OutboxMessageMapper } from '../mappers/outbox-message.mapper';
+
+import { InboxMessageMapper } from '../mappers/inbox-message.mapper';
+
+interface PreparedInbox {
+  entity: InboxMessageEntity;
+
+  message: InboxMessage;
+
+  duplicate: boolean;
+}
 
 @Injectable()
 export class WagerTransactionRepository implements WagerTransactionRepositoryPort {
@@ -41,26 +60,32 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
   async run<T>(
     walletId: string,
+
     operation: (session: WagerTransactionSession) => Promise<T>,
+
+    inbox?: InboxProcessingContext,
   ): Promise<T> {
-    try {
-      return await this.executeTransaction(walletId, operation);
-    } catch (error: unknown) {
-      if (!this.isIdentityConflict(error)) {
-        throw error;
+    const maxAttempts = 3;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await this.executeTransaction(walletId, operation, inbox);
+      } catch (error: unknown) {
+        if (!this.isIdentityConflict(error) || attempt === maxAttempts) {
+          throw error;
+        }
       }
-
-      // A primeira transação já sofreu rollback.
-      // Reexecutamos em um novo contexto para
-      // consultar a identidade que venceu a disputa.
-
-      return this.executeTransaction(walletId, operation);
     }
+
+    throw new Error('Transaction retry limit exceeded');
   }
 
   private async executeTransaction<T>(
     walletId: string,
+
     operation: (session: WagerTransactionSession) => Promise<T>,
+
+    inboxContext?: InboxProcessingContext,
   ): Promise<T> {
     return this.orm.em.fork().transactional(async (em) => {
       const walletEntity = await em.findOne(
@@ -74,6 +99,10 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
       );
 
       const wallet = walletEntity ? WalletMapper.toDomain(walletEntity) : null;
+
+      const inbox = inboxContext
+        ? await this.prepareInbox(em, inboxContext)
+        : undefined;
 
       const session: WagerTransactionSession = {
         wallet,
@@ -101,18 +130,94 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
           return count > 0;
         },
 
-        saveOutcome: (outcome) =>
-          this.persistOutcome(em, walletId, walletEntity, outcome),
+        saveOutcome: (outcome) => {
+          if (inbox?.duplicate) {
+            throw new Error(
+              'A processed inbox message cannot create new financial effects',
+            );
+          }
+
+          return this.persistOutcome(em, walletId, walletEntity, outcome);
+        },
       };
 
-      return operation(session);
+      const result = await operation(session);
+
+      if (inbox && !inbox.duplicate) {
+        inbox.message.markProcessed(new Date());
+
+        inbox.entity.processedAt = inbox.message.processedAt;
+
+        await em.flush();
+      }
+
+      return result;
     });
+  }
+
+  private async prepareInbox(
+    em: EntityManager,
+
+    context: InboxProcessingContext,
+  ): Promise<PreparedInbox> {
+    const existing = await em.findOne(
+      InboxMessageEntity,
+      {
+        consumerName: context.consumerName,
+
+        messageId: context.messageId,
+      },
+      {
+        lockMode: LockMode.PESSIMISTIC_WRITE,
+      },
+    );
+
+    if (existing) {
+      const message = InboxMessageMapper.toDomain(existing);
+
+      if (!message.matchesPayload(context.payloadHash)) {
+        throw new InboxPayloadConflictError();
+      }
+
+      return {
+        entity: existing,
+
+        message,
+
+        duplicate: message.isProcessed(),
+      };
+    }
+
+    const message = InboxMessage.receive({
+      messageId: context.messageId,
+
+      consumerName: context.consumerName,
+
+      payloadHash: context.payloadHash,
+
+      receivedAt: new Date(),
+    });
+
+    const entity = InboxMessageMapper.toPersistence(message);
+
+    await em.persistAndFlush(entity);
+
+    return {
+      entity,
+
+      message,
+
+      duplicate: false,
+    };
   }
 
   private async persistOutcome(
     em: EntityManager,
+
     lockedWalletId: string,
+
     walletEntity: WalletEntity | null,
+
     outcome: WagerTransactionOutcome,
   ): Promise<void> {
     const transaction = outcome.transaction;
@@ -166,6 +271,7 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
     transactionEntity.result = {
       ...outcome.result,
+
       idempotentReplay: false,
     };
 
@@ -179,6 +285,7 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
     if (outcome.ledgerEntry && outcome.wallet) {
       const ledgerEntity = WalletLedgerMapper.toPersistence(
         outcome.ledgerEntry,
+
         outcome.wallet.version,
       );
 
@@ -208,19 +315,23 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
   async findByExternalId(
     providerId: string,
+
     externalTransactionId: string,
   ): Promise<StoredWagerTransaction | null> {
     const em = this.orm.em.fork();
 
     return this.findByExternalUsingManager(
       em,
+
       providerId,
+
       externalTransactionId,
     );
   }
 
   private async findByKeyUsingManager(
     em: EntityManager,
+
     key: string,
   ): Promise<StoredWagerTransaction | null> {
     const entity = await em.findOne(WagerTransactionEntity, {
@@ -232,11 +343,14 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
   private async findByExternalUsingManager(
     em: EntityManager,
+
     providerId: string,
+
     externalTransactionId: string,
   ): Promise<StoredWagerTransaction | null> {
     const entity = await em.findOne(WagerTransactionEntity, {
       providerId,
+
       externalTransactionId,
     });
 
@@ -270,7 +384,9 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
     return (
       error.message.includes('uq_transaction_idempotency') ||
-      error.message.includes('uq_transaction_provider_external')
+      error.message.includes('uq_transaction_provider_external') ||
+      error.message.includes('pk_inbox_messages') ||
+      error.message.includes('inbox_messages_pkey')
     );
   }
 }

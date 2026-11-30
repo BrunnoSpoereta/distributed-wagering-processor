@@ -1,17 +1,125 @@
 import 'reflect-metadata';
+
+import { Logger } from '@nestjs/common';
+
 import { NestFactory } from '@nestjs/core';
+
 import { AppModule } from './app.module';
 
+import { SqsConsumerService } from './infrastructure/messaging/sqs-consumer.service';
+
+const logger = new Logger('Bootstrap');
+
+function getShutdownTimeout(): number {
+  const timeout = Number(process.env.SHUTDOWN_TIMEOUT_MS ?? '30000');
+
+  if (!Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 300000) {
+    throw new Error('Invalid SHUTDOWN_TIMEOUT_MS');
+  }
+
+  return timeout;
+}
+
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, {
-    logger: ['log', 'error', 'warn'],
+  const shutdownTimeout = getShutdownTimeout();
+
+  const app = await NestFactory.create(AppModule);
+
+  const consumer = app.get(SqsConsumerService);
+
+  let shuttingDown = false;
+
+  async function shutdown(signal: string): Promise<void> {
+    if (shuttingDown) {
+      return;
+    }
+
+    shuttingDown = true;
+
+    logger.log(
+      JSON.stringify({
+        event: 'shutdown_started',
+
+        signal,
+
+        timeoutMs: shutdownTimeout,
+      }),
+    );
+
+    const deadline = setTimeout(() => {
+      logger.error(
+        JSON.stringify({
+          event: 'shutdown_timeout',
+
+          inFlight: consumer.getInFlightCount(),
+        }),
+      );
+
+      // Unfinished messages remain
+      // unacknowledged and can be redelivered.
+
+      process.exit(1);
+    }, shutdownTimeout);
+
+    try {
+      // Drain the consumer before
+      // closing database and SQS clients.
+
+      await consumer.stop();
+
+      await app.close();
+
+      logger.log(
+        JSON.stringify({
+          event: 'shutdown_completed',
+        }),
+      );
+
+      process.exitCode = 0;
+    } catch (error: unknown) {
+      logger.error(
+        JSON.stringify({
+          event: 'shutdown_failed',
+
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        }),
+      );
+
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
+  process.once('SIGINT', () => {
+    void shutdown('SIGINT');
   });
 
-  app.enableShutdownHooks();
+  process.once('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
 
   const port = Number(process.env.PORT ?? '3000');
 
-  await app.listen(port, '0.0.0.0');
+  await app.listen(
+    port,
+
+    '0.0.0.0',
+  );
+
+  logger.log(
+    JSON.stringify({
+      event: 'application_started',
+
+      port,
+    }),
+  );
 }
 
-void bootstrap();
+void bootstrap().catch((error: unknown) => {
+  logger.error(
+    error instanceof Error ? error.stack : 'Application bootstrap failed',
+  );
+
+  process.exit(1);
+});

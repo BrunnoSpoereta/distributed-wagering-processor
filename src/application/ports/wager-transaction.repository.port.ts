@@ -1,9 +1,15 @@
 import type { Wallet } from '../../domain/entities/wallet';
+
 import type { WagerTransaction } from '../../domain/entities/wager-transaction';
+
 import type { WalletLedgerEntry } from '../../domain/entities/wallet-ledger-entry';
+
 import type { OutboxMessage } from '../../domain/entities/outbox-message';
 
-import type { WagerTransactionResponseDto } from '../dto/wager-transaction.dto';
+import type {
+  InboxProcessingContext,
+  WagerTransactionResponseDto,
+} from '../dto/wager-transaction.dto';
 
 export const WAGER_TRANSACTION_REPOSITORY = Symbol(
   'WAGER_TRANSACTION_REPOSITORY',
@@ -53,7 +59,10 @@ export interface WagerTransactionSession {
 export interface WagerTransactionRepositoryPort {
   run<T>(
     walletId: string,
+
     operation: (session: WagerTransactionSession) => Promise<T>,
+
+    inbox?: InboxProcessingContext,
   ): Promise<T>;
 
   findById(transactionId: string): Promise<StoredWagerTransaction | null>;

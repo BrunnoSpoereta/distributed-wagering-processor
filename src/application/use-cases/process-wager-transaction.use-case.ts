@@ -134,6 +134,8 @@ export class ProcessWagerTransactionUseCase {
 
         return this.process(session, transaction, context);
       },
+
+      context.inbox,
     );
   }
 
