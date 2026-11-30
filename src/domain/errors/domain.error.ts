@@ -97,3 +97,18 @@ export class InvalidPaginationError extends DomainError {
     super('INVALID_PAGINATION', message);
   }
 }
+
+export class ExternalTransactionConflictError extends DomainError {
+  constructor() {
+    super(
+      'EXTERNAL_TRANSACTION_CONFLICT',
+      'External transaction identifier is already registered',
+    );
+  }
+}
+
+export class WagerTransactionNotFoundError extends DomainError {
+  constructor() {
+    super('WAGER_TRANSACTION_NOT_FOUND', 'Wager transaction was not found');
+  }
+}

@@ -633,11 +633,38 @@
           "comment": null,
           "enumItems": [],
           "mappedType": "datetime"
+        },
+        "existing_wallet_id": {
+          "name": "existing_wallet_id",
+          "type": "uuid",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "uuid",
+          "generated": "\nCASE\n    WHEN ((status)::text = ANY ((ARRAY['REJECTED'::character varying, 'FAILED'::character varying])::text[])) THEN NULL::uuid\n    ELSE wallet_id\nEND stored"
         }
       },
       "name": "wager_transactions",
       "schema": "public",
       "indexes": [
+        {
+          "columnNames": [
+            "existing_wallet_id"
+          ],
+          "composite": false,
+          "constraint": false,
+          "keyName": "idx_transaction_existing_wallet",
+          "unique": false,
+          "primary": false
+        },
         {
           "columnNames": [
             "next_attempt_at",
@@ -765,18 +792,31 @@
         },
         {
           "name": "ck_transaction_reference_required",
-          "columnName": "reference_external_transaction_id",
+          "columnName": "kind",
           "definition": "CHECK ((((kind)::text <> ALL ((ARRAY['REFUND'::character varying, 'ROLLBACK'::character varying])::text[])) OR ((reference_external_transaction_id IS NOT NULL) AND (btrim((reference_external_transaction_id)::text) <> ''::text))))",
           "expression": "(kind <> ALL (ARRAY['REFUND'::character varying, 'ROLLBACK'::character varying][])) OR (reference_external_transaction_id IS NOT NULL) AND (btrim((reference_external_transaction_id) <> ''::text))"
         },
         {
           "name": "ck_transaction_resolved_reference",
-          "columnName": "reference_transaction_id",
+          "columnName": "status",
           "definition": "CHECK ((((status)::text <> 'PROCESSED'::text) OR (reference_external_transaction_id IS NULL) OR (reference_transaction_id IS NOT NULL)))",
           "expression": "(status <> 'PROCESSED'::text) OR (reference_external_transaction_id IS NULL) OR (reference_transaction_id IS NOT NULL)"
         }
       ],
       "foreignKeys": {
+        "fk_transaction_existing_wallet": {
+          "columnNames": [
+            "existing_wallet_id"
+          ],
+          "constraintName": "fk_transaction_existing_wallet",
+          "localTableName": "public.wager_transactions",
+          "referencedTableName": "public.wallets",
+          "referencedColumnNames": [
+            "id"
+          ],
+          "updateRule": "no action",
+          "deleteRule": "restrict"
+        },
         "fk_transaction_reference": {
           "columnNames": [
             "reference_transaction_id"
@@ -784,19 +824,6 @@
           "constraintName": "fk_transaction_reference",
           "localTableName": "public.wager_transactions",
           "referencedTableName": "public.wager_transactions",
-          "referencedColumnNames": [
-            "id"
-          ],
-          "updateRule": "no action",
-          "deleteRule": "restrict"
-        },
-        "fk_transaction_wallet": {
-          "columnNames": [
-            "wallet_id"
-          ],
-          "constraintName": "fk_transaction_wallet",
-          "localTableName": "public.wager_transactions",
-          "referencedTableName": "public.wallets",
           "referencedColumnNames": [
             "id"
           ],
@@ -1018,13 +1045,13 @@
         },
         {
           "name": "ck_ledger_arithmetic",
-          "columnName": "amount",
+          "columnName": "direction",
           "definition": "CHECK (((((direction)::text = 'DEBIT'::text) AND (balance_after = (balance_before - amount))) OR (((direction)::text = 'CREDIT'::text) AND (balance_after = (balance_before + amount)))))",
           "expression": "((direction = 'DEBIT'::text) AND balance_after = (balance_before - amount))) OR (((direction = 'CREDIT'::text) AND (balance_after = (balance_before + amount)))"
         },
         {
           "name": "ck_ledger_balances",
-          "columnName": "balance_before",
+          "columnName": "balance_after",
           "definition": "CHECK (((balance_before >= (0)::numeric) AND (balance_after >= (0)::numeric) AND (balance_before <= 999999999999999999.99) AND (balance_after <= 999999999999999999.99)))",
           "expression": "balance_before >= (0) AND balance_after >= (0) AND (balance_before <= 999999999999999999.99) AND (balance_after <= 999999999999999999.99)"
         },

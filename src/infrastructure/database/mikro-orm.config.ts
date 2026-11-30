@@ -6,7 +6,9 @@ import { WagerTransactionEntity } from './entities/wager-transaction.entity';
 import { WalletLedgerEntryEntity } from './entities/wallet-ledger-entry.entity';
 import { InboxMessageEntity } from './entities/inbox-message.entity';
 import { OutboxMessageEntity } from './entities/outbox-message.entity';
+
 import { Migration20261129000100 } from './migrations/Migration20261129000100';
+import { Migration20261130000100 } from './migrations/Migration20261130000100';
 
 export default defineConfig({
   host: process.env.DB_HOST ?? 'localhost',
@@ -27,11 +29,17 @@ export default defineConfig({
 
   migrations: {
     tableName: 'mikro_orm_migrations',
+
     path: './dist/infrastructure/database/migrations',
+
     pathTs: './src/infrastructure/database/migrations',
-    migrationsList: [Migration20261129000100],
+
+    migrationsList: [Migration20261129000100, Migration20261130000100],
+
     transactional: true,
+
     allOrNothing: true,
+
     disableForeignKeys: false,
   },
 
@@ -41,5 +49,6 @@ export default defineConfig({
   },
 
   debug: false,
+
   allowGlobalContext: false,
 });
