@@ -25,12 +25,12 @@ export class OutboxMessageEntity {
     fieldName: 'next_attempt_at',
     nullable: true,
   })
-  nextAttemptAt?: Date;
+  nextAttemptAt?: Date | null;
 
   @Property({
     type: 'datetime',
     fieldName: 'published_at',
     nullable: true,
   })
-  publishedAt?: Date;
+  publishedAt?: Date | null;
 }

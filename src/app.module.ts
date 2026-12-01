@@ -1,6 +1,9 @@
+import { ProviderAuthGuard } from './presentation/auth.guard';
+import { MetricsController } from './infrastructure/observability/metrics.controller';
+import { BackgroundWorkersModule } from './infrastructure/workers/background-workers.module';
 import { Module } from '@nestjs/common';
 
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 
 import { DatabaseModule } from './infrastructure/database/database.module';
 
@@ -29,11 +32,13 @@ import { WageringModule } from './wagering.module';
     WageringModule,
 
     SqsConsumerModule,
+    BackgroundWorkersModule,
   ],
 
-  controllers: [HealthController],
+  controllers: [HealthController, MetricsController],
 
   providers: [
+    { provide: APP_GUARD, useClass: ProviderAuthGuard },
     {
       provide: APP_FILTER,
 

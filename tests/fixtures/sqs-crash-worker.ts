@@ -26,6 +26,7 @@ async function main(): Promise<void> {
   }
 
   process.env.SQS_CONSUMER_ENABLED = 'false';
+  process.env.BACKGROUND_WORKERS_ENABLED = 'false';
 
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],

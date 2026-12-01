@@ -86,7 +86,7 @@ export class WagerTransactionEntity {
     fieldName: 'next_attempt_at',
     nullable: true,
   })
-  nextAttemptAt?: Date;
+  nextAttemptAt?: Date | null;
 
   @Property({ type: 'datetime', fieldName: 'created_at' })
   createdAt!: Date;

@@ -1,3 +1,5 @@
+import { ReconciliationRepository } from './infrastructure/database/repositories/reconciliation.repository';
+import { ReconciliationController } from './presentation/controllers/reconciliation.controller';
 import { Module } from '@nestjs/common';
 
 import {
@@ -20,9 +22,10 @@ import { WalletController } from './presentation/controllers/wallet.controller';
 @Module({
   imports: [DatabaseModule],
 
-  controllers: [WalletController],
+  controllers: [WalletController, ReconciliationController],
 
   providers: [
+    ReconciliationRepository,
     {
       provide: WALLET_REPOSITORY,
 

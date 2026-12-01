@@ -57,12 +57,14 @@ export function loadSqsConsumerConfig(
   }
 
   const queueName = validateQueueName(
-    env.SQS_TRANSACTION_QUEUE_NAME ?? 'wager-transactions.fifo',
+    env.SQS_TRANSACTION_QUEUE_NAME ??
+      env.SQS_TRANSACTION_QUEUE ??
+      'wager-transactions.fifo',
     'SQS_TRANSACTION_QUEUE_NAME',
   );
 
   const dlqName = validateQueueName(
-    env.SQS_DLQ_NAME ?? 'wager-transactions-dlq.fifo',
+    env.SQS_DLQ_NAME ?? env.SQS_DLQ ?? 'wager-transactions-dlq.fifo',
     'SQS_DLQ_NAME',
   );
 

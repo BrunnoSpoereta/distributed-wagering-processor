@@ -1,3 +1,4 @@
+import { wagerObserver } from './infrastructure/observability/wager-observer';
 import { Module } from '@nestjs/common';
 
 import {
@@ -35,7 +36,7 @@ import { WagerTransactionController } from './presentation/controllers/wager-tra
       inject: [WAGER_TRANSACTION_REPOSITORY],
 
       useFactory: (repository: WagerTransactionRepositoryPort) =>
-        new ProcessWagerTransactionUseCase(repository),
+        new ProcessWagerTransactionUseCase(repository, wagerObserver),
     },
 
     {

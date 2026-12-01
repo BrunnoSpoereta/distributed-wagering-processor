@@ -1,3 +1,4 @@
+import { deadLetters, retries } from '../observability/metrics';
 import { Logger } from '@nestjs/common';
 
 import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
@@ -404,6 +405,7 @@ export class SqsConsumerService
         delaySeconds,
       );
 
+      retries.inc({ component: 'sqs' });
       this.logger.warn(
         JSON.stringify({
           event: 'sqs_retry_scheduled',
@@ -441,6 +443,7 @@ export class SqsConsumerService
 
         reason,
       );
+      deadLetters.inc();
     } catch (error: unknown) {
       this.logger.error(
         JSON.stringify({

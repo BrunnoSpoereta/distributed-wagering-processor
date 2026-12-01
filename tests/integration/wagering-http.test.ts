@@ -285,4 +285,27 @@ describe('Wagering HTTP API', () => {
 
     await response.json();
   });
+  test('exposes reconciliation over HTTP and reports zero difference', async () => {
+    const wallet = await createWallet();
+    await readResult(await submit(request(wallet)));
+    const response = await fetch(
+      `${baseUrl}/wallets/${wallet.id}/reconciliation`,
+      { method: 'POST' },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      consistent: boolean;
+      difference: { amount: string };
+      checkedEntries: number;
+    };
+    expect(body.consistent).toBe(true);
+    expect(body.difference.amount).toBe('0.00');
+    expect(body.checkedEntries).toBe(2);
+  });
+
+  test('exposes Prometheus metrics', async () => {
+    const response = await fetch(`${baseUrl}/metrics`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('wager_transactions_total');
+  });
 });

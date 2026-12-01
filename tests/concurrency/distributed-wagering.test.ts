@@ -77,6 +77,8 @@ async function startInstance(port: number): Promise<void> {
       PORT: String(port),
 
       NODE_ENV: 'test',
+      SQS_CONSUMER_ENABLED: 'false',
+      BACKGROUND_WORKERS_ENABLED: 'false',
     },
 
     stdin: 'ignore',

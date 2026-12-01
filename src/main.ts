@@ -1,10 +1,13 @@
 import 'reflect-metadata';
+import { markDraining } from './infrastructure/observability/lifecycle';
 
 import { Logger } from '@nestjs/common';
 
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
+
+import { BackgroundWorkersService } from './infrastructure/workers/background-workers.service';
 
 import { SqsConsumerService } from './infrastructure/messaging/sqs-consumer.service';
 
@@ -22,10 +25,15 @@ function getShutdownTimeout(): number {
 
 async function bootstrap(): Promise<void> {
   const shutdownTimeout = getShutdownTimeout();
+  process.env.BACKGROUND_WORKERS_ENABLED ??=
+    process.env.NODE_ENV === 'test' ? 'false' : 'true';
+  process.env.SQS_CONSUMER_ENABLED ??=
+    process.env.NODE_ENV === 'test' ? 'false' : 'true';
 
   const app = await NestFactory.create(AppModule);
 
   const consumer = app.get(SqsConsumerService);
+  const workers = app.get(BackgroundWorkersService);
 
   let shuttingDown = false;
 
@@ -35,6 +43,7 @@ async function bootstrap(): Promise<void> {
     }
 
     shuttingDown = true;
+    markDraining();
 
     logger.log(
       JSON.stringify({
@@ -65,7 +74,7 @@ async function bootstrap(): Promise<void> {
       // Drain the consumer before
       // closing database and SQS clients.
 
-      await consumer.stop();
+      await Promise.all([consumer.stop(), workers.stop()]);
 
       await app.close();
 

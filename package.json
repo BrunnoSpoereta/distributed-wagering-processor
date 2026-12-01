@@ -9,26 +9,25 @@
   "engines": {
     "bun": ">=1.0.0 <2.0.0"
   },
-  
-"scripts": {
-  "build": "tsc -p tsconfig.build.json",
-  "start": "bun src/main.ts",
-  "start:dev": "bun --watch src/main.ts",
-  "start:prod": "bun dist/main.js",
-  "typecheck": "tsc --noEmit",
-  "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" --no-error-on-unmatched-pattern",
-  "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" --no-error-on-unmatched-pattern",
-  "test": "bun test",
-  "test:unit": "bun test tests/unit",
-  "test:integration": "bun test tests/integration",
-  "test:concurrency": "bun test tests/concurrency",
-  "test:sqs": "bun test ./tests/integration/sqs-localstack.test.ts",
-  "migration:up": "bun src/infrastructure/database/migrate.ts up",
-  "migration:down": "bun src/infrastructure/database/migrate.ts down",
-  "migration:list": "bun src/infrastructure/database/migrate.ts list",
-  "migration:pending": "bun src/infrastructure/database/migrate.ts pending"
-},
-
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "bun src/main.ts",
+    "start:dev": "bun --watch src/main.ts",
+    "start:prod": "bun dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" --no-error-on-unmatched-pattern",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" --no-error-on-unmatched-pattern",
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:integration": "bun test tests/integration",
+    "test:concurrency": "bun test tests/concurrency",
+    "test:sqs": "bun test ./tests/integration/sqs-localstack.test.ts",
+    "migration:up": "bun src/infrastructure/database/migrate.ts up",
+    "migration:down": "bun src/infrastructure/database/migrate.ts down",
+    "migration:list": "bun src/infrastructure/database/migrate.ts list",
+    "migration:pending": "bun src/infrastructure/database/migrate.ts pending",
+    "test:workers": "bun test ./tests/integration/final-workers.test.ts"
+  },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1179.0",
     "@mikro-orm/core": "6",

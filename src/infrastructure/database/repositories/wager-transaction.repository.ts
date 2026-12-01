@@ -1,3 +1,4 @@
+import { lockConflicts } from '../../observability/metrics';
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
@@ -71,6 +72,7 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
       try {
         return await this.executeTransaction(walletId, operation, inbox);
       } catch (error: unknown) {
+        if (this.isLockConflict(error)) lockConflicts.inc();
         if (!this.isIdentityConflict(error) || attempt === maxAttempts) {
           throw error;
         }
@@ -278,7 +280,7 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
     transactionEntity.referenceAttempts =
       outcome.referenceAttempts ?? existing?.referenceAttempts ?? 0;
 
-    transactionEntity.nextAttemptAt = outcome.nextAttemptAt;
+    transactionEntity.nextAttemptAt = outcome.nextAttemptAt ?? null;
 
     await em.persistAndFlush(transactionEntity);
 
@@ -375,6 +377,28 @@ export class WagerTransactionRepository implements WagerTransactionRepositoryPor
 
       nextAttemptAt: entity.nextAttemptAt ?? undefined,
     };
+  }
+
+  private isLockConflict(error: unknown): boolean {
+    const seen = new Set<object>();
+    while (typeof error === 'object' && error !== null && !seen.has(error)) {
+      seen.add(error);
+      const value = error as {
+        code?: unknown;
+        sqlState?: unknown;
+        cause?: unknown;
+      };
+      if (
+        [value.code, value.sqlState].some(
+          (code) =>
+            typeof code === 'string' &&
+            ['40001', '40P01', '55P03'].includes(code),
+        )
+      )
+        return true;
+      error = value.cause;
+    }
+    return false;
   }
 
   private isIdentityConflict(error: unknown): boolean {

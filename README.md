@@ -1,98 +1,88 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Distributed Wagering Processor
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Backend do desafio técnico Jungle Gaming. Processa operações financeiras de wagering por HTTP e SQS com PostgreSQL como fonte de verdade. Não inclui frontend.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Stack
 
-## Description
+Bun 1.x (projeto original 1.4.5), TypeScript strict, NestJS, MikroORM 6, PostgreSQL 16, LocalStack SQS, Docker Compose, decimal.js e Prometheus (prom-client).
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Executar (Windows PowerShell)
 
-## Project setup
+Pré-requisitos: Bun, Docker Desktop com Compose e Git. Na raiz:
 
-```bash
-$ bun install
+```powershell
+bun install --frozen-lockfile
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up -d --wait
+bun run migration:up
+bun run build
+$env:SQS_CONSUMER_ENABLED = 'true'
+$env:BACKGROUND_WORKERS_ENABLED = 'true'
+bun run start:prod
 ```
 
-## Compile and run the project
+A API escuta na porta 3000. PostgreSQL e SQS são expostos localmente em 5432 e 4566. O serviço inclui workers de consumo, outbox e referências. Para alterar a porta, use `$env:PORT = '3001'` em outro terminal. Não use credenciais de produção no ambiente local.
 
-```bash
-# development
-$ bun run start
-
-# watch mode
-$ bun run start:dev
-
-# production mode
-$ bun run start:prod
+```powershell
+Invoke-RestMethod http://localhost:3000/health/live
+Invoke-RestMethod http://localhost:3000/health/ready
+Invoke-WebRequest http://localhost:3000/metrics
 ```
 
-## Run tests
+Migrations: `bun run migration:up`, `migration:list`, `migration:pending`, `migration:down`. A última reverte uma migration; só use em banco descartável (ver ARCHITECTURE.md). Não use `schema:update` no banco de avaliação.
 
-```bash
-# unit tests
-$ bun run test
+## API HTTP
 
-# e2e tests
-$ bun run test:e2e
+| Método | Rota | Finalidade |
+|---|---|---|
+| POST | `/wallets` | Criar wallet única por player/moeda |
+| GET | `/wallets/:walletId` | Saldo e versão |
+| GET | `/wallets/:walletId/ledger?limit=50&cursor=...` | Ledger paginado |
+| POST | `/wagering/transactions` | Submeter operação (Idempotency-Key obrigatório) |
+| GET | `/wagering/transactions/:transactionId` | Consultar pelo ID interno |
+| GET | `/providers/:providerId/wagering/transactions/:externalTransactionId` | Consultar identidade externa |
+| POST | `/wallets/:walletId/reconciliation` | Conferir saldo e ledger, sem modificar valores |
+| GET | `/health/live`, `/health/ready` | Health checks |
+| GET | `/metrics` | Métricas Prometheus |
 
-# test coverage
-$ bun run test:cov
+Exemplo de criação:
+
+```json
+{"playerId":"0192f28f-5dc0-7d58-bdb2-814ad6a0f4a1","initialBalance":{"amount":"100.00","currency":"BRL"}}
 ```
 
-## Deployment
+Exemplo BET (substituir walletId pelo retornado):
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ bun install -g @nestjs/mau
-$ mau deploy
+```json
+{"providerId":"provider-a","externalTransactionId":"bet-001","playerId":"0192f28f-5dc0-7d58-bdb2-814ad6a0f4a1","walletId":"0192f291-27dd-7d3f-8071-5f8685deef37","roundId":"round-001","gameId":"fortune-chimp","kind":"BET","money":{"amount":"25.00","currency":"BRL"}}
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Header `Idempotency-Key: provider-a:bet-001`. Resultado esperado: saldo 75.00; reenviar o mesmo payload e chave não movimenta novamente. Alterar a quantia com a mesma chave gera 409. Use `referenceExternalTransactionId` em REFUND/ROLLBACK. Valores monetários são strings decimais, BRL na API. LOSS não movimenta saldo.
 
-## Resources
+HTTP: 201 criação/processamento novo; 200 replay processado e consultas; 202 pendente; 400 payload inválido; 404 consulta inexistente; 409 conflito de identidade; 422 rejeição financeira; 503 falha transitória; 500 falha inesperada. A mesma chave retorna o snapshot persistido, não o saldo corrente. Pendências evoluem para o resultado terminal quando resolvidas.
 
-Check out a few resources that may come in handy when working with NestJS:
+Importe `docs/Distributed-Wagering.postman_collection.json` no Postman. Execute as requisições na ordem, começando pela criação da wallet.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+## SQS
 
-## Support
+Filas: `wager-transactions.fifo`, `wager-transactions-dlq.fifo`, `wager-events.fifo`. A mensagem de entrada é um JSON com `messageId`, `type: WagerTransactionRequested`, `occurredAt` ISO UTC e `data` contendo os mesmos campos da operação HTTP mais `idempotencyKey`. FIFO não é usado como garantia financeira. O evento de saída possui `eventId`, `eventType`, `aggregateId`, `correlationId`, `causationId` (quando aplicável), `occurredAt`, `version` e `data`.
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+## Testes
 
-## Stay in touch
+Pare qualquer servidor local antes da suíte; o teste distribuído utiliza as portas 3001, 3002 e 3003. As filas de testes são temporárias; wallets de teste permanecem no ledger auditável. Use um banco local descartável.
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+```powershell
+$env:SQS_CONSUMER_ENABLED = 'false'
+$env:BACKGROUND_WORKERS_ENABLED = 'false'
+bun run format
+bun run lint
+bun run typecheck
+bun run build
+bun run test:unit
+bun run test:integration
+bun run test:concurrency
+```
 
-## License
+Ou execute `powershell -ExecutionPolicy Bypass -File .\scripts\validar-entrega.ps1`, que prepara o ambiente, formata, valida e grava logs. `bun run test:sqs` executa os cenários de mensageria e `bun run test:workers` executa a integração adicional. `bun run test` executa toda a suíte, exigindo build e infraestrutura ativos. Não habilite workers automáticos durante testes: eles disputariam registros usados pelas asserções.
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Consulte `docs/VALIDACAO.md` para a matriz de testes, resultados esperados e demonstração. Consulte `ARCHITECTURE.md` para garantias, decisões e limitações.

@@ -42,8 +42,12 @@ export class SqsService implements OnModuleDestroy {
 
   async checkConnection(): Promise<boolean> {
     const queues = [
-      process.env.SQS_TRANSACTION_QUEUE ?? 'wager-transactions.fifo',
-      process.env.SQS_DLQ ?? 'wager-transactions-dlq.fifo',
+      process.env.SQS_TRANSACTION_QUEUE_NAME ??
+        process.env.SQS_TRANSACTION_QUEUE ??
+        'wager-transactions.fifo',
+      process.env.SQS_DLQ_NAME ??
+        process.env.SQS_DLQ ??
+        'wager-transactions-dlq.fifo',
       process.env.SQS_EVENT_QUEUE ?? 'wager-events.fifo',
     ];
 

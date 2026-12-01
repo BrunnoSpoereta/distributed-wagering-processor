@@ -1,3 +1,4 @@
+import { isDraining } from '../../infrastructure/observability/lifecycle';
 import {
   Controller,
   Get,
@@ -27,6 +28,8 @@ export class HealthController {
 
   @Get('ready')
   async ready() {
+    if (isDraining())
+      throw new ServiceUnavailableException({ status: 'draining' });
     const [database, sqs] = await Promise.all([
       this.checkDatabase(),
       this.sqsService.checkConnection(),

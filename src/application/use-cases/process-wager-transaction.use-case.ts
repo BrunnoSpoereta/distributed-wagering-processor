@@ -1,3 +1,4 @@
+import type { WagerProcessingObserver } from '../ports/wager-processing-observer.port';
 import { randomUUID } from 'node:crypto';
 
 import type {
@@ -63,7 +64,10 @@ const BUSINESS_FAILURE_CODES = new Set<string>([
 ]);
 
 export class ProcessWagerTransactionUseCase {
-  constructor(private readonly repository: WagerTransactionRepositoryPort) {}
+  constructor(
+    private readonly repository: WagerTransactionRepositoryPort,
+    private readonly observer?: WagerProcessingObserver,
+  ) {}
 
   async execute(
     input: ProcessWagerTransactionDto,
@@ -78,7 +82,8 @@ export class ProcessWagerTransactionUseCase {
 
     const payloadHash = CanonicalHashService.hash(request);
 
-    return this.repository.run(
+    const started = performance.now();
+    const result = await this.repository.run(
       request.walletId,
 
       async (session) => {
@@ -137,6 +142,44 @@ export class ProcessWagerTransactionUseCase {
 
       context.inbox,
     );
+    // Observability must not turn a committed operation into a failed response.
+    try {
+      this.observer?.completed(
+        request,
+        context,
+        result,
+        (performance.now() - started) / 1000,
+      );
+    } catch {
+      /* The financial commit has already succeeded. */
+    }
+    return result;
+  }
+
+  async retryPending(
+    candidate: StoredWagerTransaction,
+  ): Promise<WagerTransactionResponseDto | undefined> {
+    return this.repository.run(
+      candidate.transaction.walletId,
+      async (session) => {
+        const stored = await session.findByIdempotencyKey(
+          candidate.transaction.idempotencyKey,
+        );
+        if (
+          !stored ||
+          stored.transaction.status !==
+            WagerTransactionStatus.PendingReference ||
+          (stored.nextAttemptAt && stored.nextAttemptAt.getTime() > Date.now())
+        )
+          return undefined;
+        return this.process(
+          session,
+          stored.transaction,
+          { correlationId: stored.transaction.id },
+          stored,
+        );
+      },
+    );
   }
 
   private replay(
@@ -162,6 +205,7 @@ export class ProcessWagerTransactionUseCase {
     session: WagerTransactionSession,
     transaction: WagerTransaction,
     context: WagerProcessingContext,
+    retry?: StoredWagerTransaction,
   ): Promise<WagerTransactionResponseDto> {
     const wallet = session.wallet;
 
@@ -202,13 +246,25 @@ export class ProcessWagerTransactionUseCase {
       );
 
       if (!storedReference) {
-        return this.pendingReference(session, transaction, wallet, context);
+        return this.pendingReference(
+          session,
+          transaction,
+          wallet,
+          context,
+          retry,
+        );
       }
 
       reference = storedReference.transaction;
 
       if (!reference.isTerminal()) {
-        return this.pendingReference(session, transaction, wallet, context);
+        return this.pendingReference(
+          session,
+          transaction,
+          wallet,
+          context,
+          retry,
+        );
       }
 
       try {
@@ -376,10 +432,24 @@ export class ProcessWagerTransactionUseCase {
     transaction: WagerTransaction,
     wallet: Wallet,
     context: WagerProcessingContext,
+    retry?: StoredWagerTransaction,
   ): Promise<WagerTransactionResponseDto> {
+    if (
+      retry &&
+      (retry.referenceAttempts + 1 >= 12 ||
+        Date.now() - transaction.createdAt.getTime() >= 3600000)
+    ) {
+      return this.reject(
+        session,
+        transaction,
+        FailureCode.ReferenceNotFound,
+        context,
+        wallet,
+      );
+    }
     transaction.markPendingReference();
 
-    const result: WagerTransactionResponseDto = {
+    const result: WagerTransactionResponseDto = retry?.result ?? {
       transactionId: transaction.id,
 
       status: WagerTransactionStatus.PendingReference,
@@ -389,26 +459,31 @@ export class ProcessWagerTransactionUseCase {
       idempotentReplay: false,
     };
 
-    const nextAttemptAt = new Date(Date.now() + 1000);
+    const attempts = retry ? retry.referenceAttempts + 1 : 0;
+    const nextAttemptAt = new Date(
+      Date.now() + Math.min(1000 * 2 ** attempts, 300000),
+    );
 
     await session.saveOutcome({
       transaction,
 
       result,
 
-      referenceAttempts: 0,
+      referenceAttempts: attempts,
 
       nextAttemptAt,
 
-      outboxMessages: [
-        OutboxMessage.enqueue(
-          WagerTransactionPendingReference.from(transaction, {
-            correlationId: context.correlationId,
+      outboxMessages: retry
+        ? []
+        : [
+            OutboxMessage.enqueue(
+              WagerTransactionPendingReference.from(transaction, {
+                correlationId: context.correlationId,
 
-            causationId: context.messageId,
-          }),
-        ),
-      ],
+                causationId: context.messageId,
+              }),
+            ),
+          ],
     });
 
     return result;
